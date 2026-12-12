@@ -395,6 +395,9 @@ public class MainActivity extends Activity {
                         && PolicyUtils.isAdGuardStopProtected(this),
                 "Yes", "No");
         setState(restrictedValue, PolicyUtils.isRestrictedModeActive(this), "On", "Off");
+        if (enabled && Prefs.isNightLockActive()) {
+            protectionPill.setText("NIGHT LOCK · UNTIL 06:00");
+        }
 
         int extra = Prefs.getExtraAllowedPackages(this).size();
         allowedCount.setText(extra + (extra == 1 ? " extra" : " extra"));
@@ -515,8 +518,12 @@ public class MainActivity extends Activity {
 
     private void unlockUntilMidnight() {
         Prefs.unlockUntilMidnight(this);
-        PolicyUtils.guardianExitRestrictedMode(this);
-        Toast.makeText(this, "Unlocked until midnight", Toast.LENGTH_SHORT).show();
+        if (Prefs.isEnabled(this) && Prefs.isNightLockActive()) {
+            Toast.makeText(this, "Night lock remains active until 06:00", Toast.LENGTH_LONG).show();
+        } else {
+            PolicyUtils.guardianExitRestrictedMode(this);
+            Toast.makeText(this, "Unlocked until midnight", Toast.LENGTH_SHORT).show();
+        }
         refresh();
     }
 

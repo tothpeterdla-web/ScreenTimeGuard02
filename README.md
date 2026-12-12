@@ -235,3 +235,10 @@ This is an actively developed personal project and should currently be considere
 It has grown from a simple screen-time limiter into a Device Owner based digital-wellbeing tool with custom anti-bypass protections and a purpose-built interface.
 
 Contributions, testing reports and device-compatibility feedback are welcome.
+
+
+### Night lock (v25)
+
+While screen-time protection is enabled, restricted mode applies every day from 23:00 (inclusive) until 06:00 (exclusive), using the phone's local time. The existing restricted-mode allowlist and emergency/guardian recovery remain unchanged. Remaining daily time and time-based local/remote guardian overrides do not bypass night lock. Override expiration and daily accounting continue normally; at 06:00 the ordinary daily-limit and still-valid override rules resume. The existing monitor checks every five seconds while running; Android may delay checks during sleep. No Cloudflare relay changes are required.
+
+Physical device checks: test 22:59, 23:00, midnight, 05:59 and 06:00; local and remote unlock during night lock; Messenger link blocking; boot during night lock; ordinary daily limits after 06:00; and guardian PIN recovery. Install the same-key signed APK in place, without uninstalling.

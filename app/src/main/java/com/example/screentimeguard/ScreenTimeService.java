@@ -103,7 +103,8 @@ public class ScreenTimeService extends Service {
         boolean enabled = Prefs.isEnabled(this);
         if (owner) RemoteUnlockClient.poll(this);
 
-        boolean override = Prefs.isOverrideActive(this);
+        boolean nightLock = Prefs.isNightLockActive();
+        boolean override = !nightLock && Prefs.isOverrideActive(this);
         long used = ScreenTimeTracker.sample(this);
         long limit = Prefs.getLimitMinutes(this) * 60_000L;
         long remaining = Math.max(0L, limit - used);
@@ -147,7 +148,7 @@ public class ScreenTimeService extends Service {
             return;
         }
 
-        if (used >= limit) {
+        if (nightLock || used >= limit) {
             try { PolicyUtils.prepareRestrictedLockTask(this); } catch (Exception ignored) {}
 
             if (!PolicyUtils.isGuardianLockTaskPermitted(this)) {
@@ -156,7 +157,8 @@ public class ScreenTimeService extends Service {
                 return;
             }
 
-            update("Daily limit reached · blocked apps are unavailable");
+            update(nightLock ? "Night lock · 23:00–06:00 · blocked apps are unavailable"
+                    : "Daily limit reached · blocked apps are unavailable");
             if (!PolicyUtils.isRestrictedModeActive(this)) {
                 PolicyUtils.enterRestrictedMode(this);
             }

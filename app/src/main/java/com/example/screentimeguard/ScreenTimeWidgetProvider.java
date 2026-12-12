@@ -43,7 +43,8 @@ public class ScreenTimeWidgetProvider extends AppWidgetProvider {
 
         boolean enabled = Prefs.isEnabled(context);
         views.setTextViewText(R.id.widget_status,
-                enabled ? (remaining > 0L ? "Keep going!" : "Daily limit reached") : "Protection off");
+                enabled ? (Prefs.isNightLockActive() ? "Night lock until 06:00"
+                        : remaining > 0L ? "Keep going!" : "Daily limit reached") : "Protection off");
 
         Intent refresh = new Intent(context, ScreenTimeWidgetProvider.class)
                 .setAction(ACTION_REFRESH);

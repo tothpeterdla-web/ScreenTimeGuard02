@@ -78,7 +78,13 @@ public final class RemoteUnlockClient {
                 }
 
                 RemoteUnlockConfig.setLastCommandId(app, id);
-                if (clearRestrictedMode) PolicyUtils.clearRestrictedMode(app);
+                if (clearRestrictedMode) {
+                    if (Prefs.isEnabled(app) && Prefs.isNightLockActive()) {
+                        toast = "Parent unlock received; night lock remains active until 06:00";
+                    } else {
+                        PolicyUtils.clearRestrictedMode(app);
+                    }
+                }
                 acknowledge(app, id);
 
                 String finalToast = toast;

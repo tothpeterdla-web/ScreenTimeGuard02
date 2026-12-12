@@ -75,8 +75,14 @@ public final class Prefs {
         return prefs(context).getLong(KEY_OVERRIDE_UNTIL, 0L);
     }
 
+    // Local bedtime crosses midnight: 23:00 inclusive, 06:00 exclusive.
+    public static boolean isNightLockActive() {
+        int hour = ZonedDateTime.now().getHour();
+        return hour >= 23 || hour < 6;
+    }
+
     public static boolean isOverrideActive(Context context) {
-        return System.currentTimeMillis() < getOverrideUntil(context);
+        return !isNightLockActive() && System.currentTimeMillis() < getOverrideUntil(context);
     }
 
     public static void clearOverride(Context context) {

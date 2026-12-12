@@ -15,8 +15,8 @@ android {
         applicationId "com.example.screentimeguard"
         minSdk 28
         targetSdk 35
-        versionCode 24
-        versionName "24.0-immediate-guardian-pin-dots"
+        versionCode 25
+        versionName "25.0-night-lock"
     }
 
     signingConfigs {
