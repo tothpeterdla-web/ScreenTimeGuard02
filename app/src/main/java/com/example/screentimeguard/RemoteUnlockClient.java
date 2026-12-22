@@ -1,6 +1,11 @@
 package com.example.screentimeguard;
 
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.os.PowerManager;
+import android.os.SystemClock;
 import android.os.Handler;
 import android.os.Looper;
 import android.widget.Toast;
@@ -23,27 +28,66 @@ public final class RemoteUnlockClient {
     }
 
     private static final AtomicBoolean POLL_IN_FLIGHT = new AtomicBoolean(false);
+    private static final long ACTIVE_POLL_MS = 30_000L;
+    private static final long IDLE_POLL_MS = 120_000L;
+    private static final long MAX_BACKOFF_MS = 300_000L;
+    private static Network lastNetwork;
+    private static long lastPollMs = -1L;
+    private static volatile long retryAfterMs = 0L;
+    private static volatile long failureBackoffMs = 0L;
     private static final String PIN_PROOF_PREFIX = "stg-remote-pin-v1|";
 
     private RemoteUnlockClient() {}
 
     public static void poll(Context context) {
         Context app = context.getApplicationContext();
-        if (!RemoteUnlockConfig.isEnabled(app)) return;
+        if (!RemoteUnlockConfig.isEnabled(app)) {
+            lastNetwork = null;
+            lastPollMs = -1L;
+            return;
+        }
+        // Do not open a socket when there is no usable default network. Wi-Fi can
+        // still be enabled in airplane mode, so use connectivity rather than its toggle.
+        ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+        Network network = cm == null ? null : cm.getActiveNetwork();
+        NetworkCapabilities caps = network == null ? null : cm.getNetworkCapabilities(network);
+        if (caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+            lastNetwork = null;
+            lastPollMs = -1L;
+            return;
+        }
+        if (POLL_IN_FLIGHT.get()) return;
+        if (!network.equals(lastNetwork)) {
+            lastNetwork = network;
+            lastPollMs = -1L;
+            retryAfterMs = 0L;
+            failureBackoffMs = 0L;
+        }
+        PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
+        long now = SystemClock.elapsedRealtime();
+        long interval = pm != null && pm.isInteractive() ? ACTIVE_POLL_MS : IDLE_POLL_MS;
+        if (now < retryAfterMs || (lastPollMs >= 0L && now - lastPollMs < interval)) return;
         if (!POLL_IN_FLIGHT.compareAndSet(false, true)) return;
+        lastPollMs = now;
 
         new Thread(() -> {
+            HttpURLConnection c = null;
+            boolean responseOk = false;
             try {
                 String base = RemoteUnlockConfig.getBaseUrl(app);
                 String deviceId = RemoteUnlockConfig.getDeviceId(app);
-                HttpURLConnection c = connection(
+                c = connection(
                         base + "/v1/command?deviceId=" + java.net.URLEncoder.encode(deviceId, "UTF-8"),
                         "GET", RemoteUnlockConfig.getSecret(app), null);
                 int code = c.getResponseCode();
-                if (code == 204) return;
+                if (code == 204) {
+                    responseOk = true;
+                    return;
+                }
                 if (code != 200) return;
 
                 JSONObject command = new JSONObject(readBody(c));
+                responseOk = true;
                 String id = command.optString("id", "");
                 if (id.isEmpty()) return;
 
@@ -93,6 +137,15 @@ public final class RemoteUnlockClient {
             } catch (Exception ignored) {
                 // Remote control is fail-closed: a network error never unlocks the device.
             } finally {
+                if (c != null) c.disconnect();
+                if (responseOk) {
+                    failureBackoffMs = 0L;
+                    retryAfterMs = 0L;
+                } else {
+                    failureBackoffMs = Math.min(MAX_BACKOFF_MS,
+                            Math.max(interval, failureBackoffMs * 2L));
+                    retryAfterMs = SystemClock.elapsedRealtime() + failureBackoffMs;
+                }
                 POLL_IN_FLIGHT.set(false);
             }
         }, "remote-unlock-poll").start();
