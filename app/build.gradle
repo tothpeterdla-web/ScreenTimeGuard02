@@ -15,8 +15,8 @@ android {
         applicationId "com.example.screentimeguard"
         minSdk 28
         targetSdk 35
-        versionCode 25
-        versionName "25.0-night-lock"
+        versionCode 26
+        versionName "26.0-battery-optimization"
     }
 
     signingConfigs {
