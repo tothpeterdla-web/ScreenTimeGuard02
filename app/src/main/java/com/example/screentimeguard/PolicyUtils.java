@@ -164,6 +164,13 @@ public final class PolicyUtils {
         }
     }
 
+    private static void setRestrictionIfChanged(DevicePolicyManager d, ComponentName a,
+            Bundle current, String key, boolean required) {
+        if (current != null && current.getBoolean(key, false) == required) return;
+        if (required) d.addUserRestriction(a, key);
+        else d.clearUserRestriction(a, key);
+    }
+
     // App installation is a master guardian-controlled gate independent of screen time.
     // When disabled, installs are blocked from every source, including Play Store and APK files.
     // When enabled, both store installs and unknown-source installs are permitted.
@@ -172,30 +179,31 @@ public final class PolicyUtils {
         DevicePolicyManager d = dpm(c);
         ComponentName a = admin(c);
         try {
+            Bundle current = d.getUserRestrictions(a);
             boolean guardianWindow = Prefs.isInstallWindowActive(c);
             boolean automaticUpdates = Prefs.isUpdateOnlyModeEnabled(c);
             if (guardianWindow) {
                 // PIN-authorized installation window retains its original behavior.
-                d.clearUserRestriction(a, UserManager.DISALLOW_INSTALL_APPS);
-                d.clearUserRestriction(a, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES);
+                setRestrictionIfChanged(d, a, current, UserManager.DISALLOW_INSTALL_APPS, false);
+                setRestrictionIfChanged(d, a, current, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, false);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    d.clearUserRestriction(a, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY);
+                    setRestrictionIfChanged(d, a, current, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY, false);
                 }
             } else if (automaticUpdates) {
                 // Play Store may now update installed apps without the guardian PIN.
                 // All newly installed packages must be quarantined by our Device Owner.
                 // Unknown-source APK installations remain restricted by Android.
-                d.clearUserRestriction(a, UserManager.DISALLOW_INSTALL_APPS);
-                d.addUserRestriction(a, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES);
+                setRestrictionIfChanged(d, a, current, UserManager.DISALLOW_INSTALL_APPS, false);
+                setRestrictionIfChanged(d, a, current, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, true);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    d.addUserRestriction(a, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY);
+                    setRestrictionIfChanged(d, a, current, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY, true);
                 }
             } else {
                 Prefs.clearInstallWindow(c);
-                d.addUserRestriction(a, UserManager.DISALLOW_INSTALL_APPS);
-                d.addUserRestriction(a, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES);
+                setRestrictionIfChanged(d, a, current, UserManager.DISALLOW_INSTALL_APPS, true);
+                setRestrictionIfChanged(d, a, current, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, true);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    d.addUserRestriction(a, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY);
+                    setRestrictionIfChanged(d, a, current, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY, true);
                 }
             }
         } catch (Exception ignored) {}
@@ -297,11 +305,17 @@ public final class PolicyUtils {
         DevicePolicyManager d = dpm(c);
         ComponentName a = admin(c);
 
-        try { d.clearUserRestriction(a, UserManager.DISALLOW_APPS_CONTROL); } catch (Exception ignored) {}
+        Bundle current = null;
+        try { current = d.getUserRestrictions(a); } catch (Exception ignored) {}
+        try { setRestrictionIfChanged(d, a, current, UserManager.DISALLOW_APPS_CONTROL, false); } catch (Exception ignored) {}
 
-        try { d.setUninstallBlocked(a, c.getPackageName(), true); } catch (Exception ignored) {}
+        try {
+            if (!d.isUninstallBlocked(a, c.getPackageName())) d.setUninstallBlocked(a, c.getPackageName(), true);
+        } catch (Exception ignored) {}
         if (isAdGuardInstalled(c)) {
-            try { d.setUninstallBlocked(a, ADGUARD_PACKAGE, true); } catch (Exception ignored) {}
+            try {
+                if (!d.isUninstallBlocked(a, ADGUARD_PACKAGE)) d.setUninstallBlocked(a, ADGUARD_PACKAGE, true);
+            } catch (Exception ignored) {}
 
             // Block both Active apps > Stop and Settings > Force stop.
             // This is separate from the VPN lockdown setting.
@@ -322,15 +336,15 @@ public final class PolicyUtils {
             } catch (Exception ignored) {}
 
             if (alwaysOnApplied) {
-                try { d.addUserRestriction(a, UserManager.DISALLOW_CONFIG_VPN); } catch (Exception ignored) {}
+                try { setRestrictionIfChanged(d, a, current, UserManager.DISALLOW_CONFIG_VPN, true); } catch (Exception ignored) {}
             }
         }
-        try { d.addUserRestriction(a, UserManager.DISALLOW_FACTORY_RESET); } catch (Exception ignored) {}
+        try { setRestrictionIfChanged(d, a, current, UserManager.DISALLOW_FACTORY_RESET, true); } catch (Exception ignored) {}
 
         // Safe Mode disables ordinary third-party apps, which would otherwise bypass both
         // Screen Time Guard and AdGuard. Keep safe boot disabled for the entire lifetime of
         // Device Owner, independent of the daily limit or the screen-time protection toggle.
-        try { d.addUserRestriction(a, UserManager.DISALLOW_SAFE_BOOT); } catch (Exception ignored) {}
+        try { setRestrictionIfChanged(d, a, current, UserManager.DISALLOW_SAFE_BOOT, true); } catch (Exception ignored) {}
 
         applyInstallProtection(c);
     }
@@ -351,7 +365,8 @@ public final class PolicyUtils {
         applyAdGuardProtection(c);
         DevicePolicyManager d = dpm(c);
         ComponentName a = admin(c);
-        try { d.addUserRestriction(a, UserManager.DISALLOW_CONFIG_DATE_TIME); } catch (Exception ignored) {}
+        try { setRestrictionIfChanged(d, a, d.getUserRestrictions(a),
+                UserManager.DISALLOW_CONFIG_DATE_TIME, true); } catch (Exception ignored) {}
     }
 
     public static void removeScreenTimePolicies(Context c) {
@@ -443,7 +458,9 @@ public final class PolicyUtils {
 
         DevicePolicyManager d = dpm(c);
         ComponentName a = admin(c);
-        d.setLockTaskPackages(a, allowed.toArray(new String[0]));
+        if (!allowed.equals(new HashSet<>(Arrays.asList(d.getLockTaskPackages(a))))) {
+            d.setLockTaskPackages(a, allowed.toArray(new String[0]));
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             int features = DevicePolicyManager.LOCK_TASK_FEATURE_HOME
@@ -456,7 +473,7 @@ public final class PolicyUtils {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 features |= DevicePolicyManager.LOCK_TASK_FEATURE_BLOCK_ACTIVITY_START_IN_TASK;
             }
-            d.setLockTaskFeatures(a, features);
+            if (d.getLockTaskFeatures(a) != features) d.setLockTaskFeatures(a, features);
         }
     }
 
