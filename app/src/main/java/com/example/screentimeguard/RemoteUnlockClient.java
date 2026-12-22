@@ -29,7 +29,8 @@ public final class RemoteUnlockClient {
 
     private static final AtomicBoolean POLL_IN_FLIGHT = new AtomicBoolean(false);
     private static final long ACTIVE_POLL_MS = 30_000L;
-    private static final long IDLE_POLL_MS = 120_000L;
+    // The relay expires commands after 120 seconds; leave a margin for delivery.
+    private static final long IDLE_POLL_MS = 60_000L;
     private static final long MAX_BACKOFF_MS = 300_000L;
     private static Network lastNetwork;
     private static long lastPollMs = -1L;
