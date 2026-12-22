@@ -242,3 +242,11 @@ Contributions, testing reports and device-compatibility feedback are welcome.
 While screen-time protection is enabled, restricted mode applies every day from 23:00 (inclusive) until 06:00 (exclusive), using the phone's local time. The existing restricted-mode allowlist and emergency/guardian recovery remain unchanged. Remaining daily time and time-based local/remote guardian overrides do not bypass night lock. Override expiration and daily accounting continue normally; at 06:00 the ordinary daily-limit and still-valid override rules resume. The existing monitor checks every five seconds while running; Android may delay checks during sleep. No Cloudflare relay changes are required.
 
 Physical device checks: test 22:59, 23:00, midnight, 05:59 and 06:00; local and remote unlock during night lock; Messenger link blocking; boot during night lock; ordinary daily limits after 06:00; and guardian PIN recovery. Install the same-key signed APK in place, without uninstalling.
+
+
+### Battery optimization (v26)
+
+- Keeps the five-second local protection and AdGuard VPN reapply watchdog (previous versions had VPN reconnect regressions), but removes duplicate policy application and redundant system policy writes.
+- Remote unlock polling: 30 s while interactive, 120 s otherwise, no request without a default network with INTERNET capability; immediate eligibility after a network change, exponential backoff up to five minutes after failure. The server may expire commands; retry when necessary. Night lock is unchanged and remains independent of remote unlock.
+- Avoid redundant notification, widget, install-window and idle screen-time preference writes. Quarantine package-change events and the ten-second safety scan are retained; restricted allowlist is checked every five seconds and rewritten only when different.
+- Device verification: compare battery drain over similar screen-on/off and network conditions, test AdGuard reconnect, app installation and quarantine, normal limits, overnight lock at 23:00 and 06:00, guardian recovery, remote commands online/offline and after reconnect. Install same-key signed APK in place, without uninstalling.
