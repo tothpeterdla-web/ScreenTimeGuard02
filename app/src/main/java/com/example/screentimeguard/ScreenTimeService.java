@@ -27,6 +27,9 @@ public class ScreenTimeService extends Service {
     private static final long POLL_MS = 5_000L;
     private static final long WIDGET_UPDATE_MS = 30_000L;
     private long lastWidgetUpdate = 0L;
+    private String lastWidgetState;
+    private String lastNotificationText;
+    private boolean lastNotificationInstallWindow;
     private long lastQuarantineAuditMs = -1L;
     private final ExecutorService quarantineWorker = Executors.newSingleThreadExecutor();
     private final AtomicBoolean quarantineJobRunning = new AtomicBoolean(false);
@@ -92,15 +95,17 @@ public class ScreenTimeService extends Service {
     }
 
     private void tick() {
-        PolicyUtils.applyAdGuardProtection(this);
+        boolean owner = PolicyUtils.isDeviceOwner(this);
+        boolean enabled = Prefs.isEnabled(this);
+        // Persistent policies already include AdGuard. Never apply them twice per tick.
+        if (owner && enabled) PolicyUtils.applyPersistentPolicies(this);
+        else PolicyUtils.applyAdGuardProtection(this);
         long currentElapsed = SystemClock.elapsedRealtime();
         if (lastQuarantineAuditMs < 0L || currentElapsed - lastQuarantineAuditMs >= 10_000L) {
             lastQuarantineAuditMs = currentElapsed;
             enqueueQuarantineAudit();
         }
 
-        boolean owner = PolicyUtils.isDeviceOwner(this);
-        boolean enabled = Prefs.isEnabled(this);
         if (owner) RemoteUnlockClient.poll(this);
 
         boolean nightLock = Prefs.isNightLockActive();
@@ -113,20 +118,14 @@ public class ScreenTimeService extends Service {
 
         long now = System.currentTimeMillis();
         if (now - lastWidgetUpdate >= WIDGET_UPDATE_MS) {
-            ScreenTimeWidgetProvider.updateAll(this);
+            String state = counter + "|" + limit + "|" + enabled + "|" + nightLock;
+            if (!state.equals(lastWidgetState)) {
+                ScreenTimeWidgetProvider.updateAll(this);
+                lastWidgetState = state;
+            }
             lastWidgetUpdate = now;
         }
 
-        if (PolicyUtils.isRestrictedModeActive(this)) {
-            if (!owner || !enabled || override) {
-                PolicyUtils.clearRestrictedMode(this);
-            } else {
-                try { PolicyUtils.prepareRestrictedLockTask(this); } catch (Exception ignored) {}
-                if (!PolicyUtils.isGuardianLockTaskPermitted(this)) {
-                    PolicyUtils.clearRestrictedMode(this);
-                }
-            }
-        }
 
         if (!enabled) {
             if (PolicyUtils.isRestrictedModeActive(this)) PolicyUtils.clearRestrictedMode(this);
@@ -140,8 +139,6 @@ public class ScreenTimeService extends Service {
             return;
         }
 
-        PolicyUtils.applyPersistentPolicies(this);
-
         if (override) {
             if (PolicyUtils.isRestrictedModeActive(this)) PolicyUtils.clearRestrictedMode(this);
             update(counter + " · guardian override active");
@@ -149,7 +146,14 @@ public class ScreenTimeService extends Service {
         }
 
         if (nightLock || used >= limit) {
-            try { PolicyUtils.prepareRestrictedLockTask(this); } catch (Exception ignored) {}
+            // Revalidate the allowlist on every tick while restricted; the policy
+            // helper only writes changed settings. Entry prepares the list itself.
+            if (PolicyUtils.isRestrictedModeActive(this)) {
+                try { PolicyUtils.prepareRestrictedLockTask(this); } catch (Exception ignored) {}
+            } else {
+                PolicyUtils.enterRestrictedMode(this);
+                // Entry also validates the guardian package before opening the lock task.
+            }
 
             if (!PolicyUtils.isGuardianLockTaskPermitted(this)) {
                 if (PolicyUtils.isRestrictedModeActive(this)) PolicyUtils.clearRestrictedMode(this);
@@ -159,9 +163,6 @@ public class ScreenTimeService extends Service {
 
             update(nightLock ? "Night lock · 23:00–06:00 · blocked apps are unavailable"
                     : "Daily limit reached · blocked apps are unavailable");
-            if (!PolicyUtils.isRestrictedModeActive(this)) {
-                PolicyUtils.enterRestrictedMode(this);
-            }
         } else {
             if (PolicyUtils.isRestrictedModeActive(this)) PolicyUtils.clearRestrictedMode(this);
             update(counter);
@@ -195,8 +196,14 @@ public class ScreenTimeService extends Service {
     }
 
     private void update(String text) {
+        boolean installWindow = Prefs.isInstallWindowActive(this);
+        if (text.equals(lastNotificationText) && installWindow == lastNotificationInstallWindow) return;
         NotificationManager nm = (NotificationManager)getSystemService(NOTIFICATION_SERVICE);
-        if (nm != null) nm.notify(ID, buildNotification(text));
+        if (nm != null) {
+            nm.notify(ID, buildNotification(text));
+            lastNotificationText = text;
+            lastNotificationInstallWindow = installWindow;
+        }
     }
 
     @Override public void onDestroy() {
