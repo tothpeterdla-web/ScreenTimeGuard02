@@ -170,7 +170,9 @@ public final class Prefs {
     }
 
     public static void clearInstallWindow(Context context) {
-        prefs(context).edit()
+        SharedPreferences p = prefs(context);
+        if (!p.contains(KEY_INSTALL_ALLOWED_UNTIL) && !p.contains(KEY_INSTALL_ALLOWED)) return;
+        p.edit()
                 .remove(KEY_INSTALL_ALLOWED_UNTIL)
                 .remove(KEY_INSTALL_ALLOWED)
                 .apply();
